@@ -653,3 +653,27 @@ primaryClass={cs.IR}
     </div>
   </div>
 </div>
+
+
+## Fork-specific SDK extensions
+
+This fork adds optional evidence checking to non-streaming `aquery_llm` calls.
+Pass `evidence_checker` and optionally `evidence_subquestions` to check a single
+retrieval, preserve verbatim citations and identify unanswered subquestions.
+
+`evidence_rule_answers=True` additionally computes and renders strictly recognized
+rule conclusions with their original sources, instead of letting the generation
+model reinterpret them. It is off by default and requires an evidence checker.
+It supports a limited Chinese duration-rule form and explicitly negated necessary
+refund conditions. Unknown, out-of-scope or conflicting recognized rules retain
+uncertainty; ordinary questions continue to use the generation model.
+
+See [exact-rule answer contracts and limitations](docs/design/EvidenceRuleAnswers.md)
+and the `aquery_llm` docstring. This does not establish general semantic reliability:
+retrieval, evidence selection and unrestricted generated answers still need evaluation.
+
+Targeted offline checks:
+
+```powershell
+python -m pytest tests/test_rule_answers.py tests/test_evidence.py tests/test_query_validation.py tests/test_lightrag_query_validation.py tests/test_docstring_budget.py -q
+```

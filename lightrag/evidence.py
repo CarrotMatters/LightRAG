@@ -171,8 +171,15 @@ async def answer_with_evidence(
     assessment: QueryEvidence,
     retrieval: Mapping,
     generate: Callable[[str], Awaitable[str]],
+    *,
+    rule_answers: bool = False,
 ) -> dict:
-    """Build an answer using only validated quotes and attach their provenance."""
+    """Use validated quotes and attach provenance.
+
+    Opt-in rule answers bypass generation for recognized conclusions. Unknown,
+    mixed or conflicting recognized rules must not be delegated to the model.
+    Other questions keep the existing generation path.
+    """
     sources = {
         chunk["chunk_id"]: chunk.get("file_path")
         for chunk in retrieval.get("data", {}).get("chunks", [])
@@ -191,17 +198,47 @@ async def answer_with_evidence(
         }
         for item in assessment.questions
     ]
+    rule_results = []
+    deterministic = []
+    resolved_questions = set()
+    if rule_answers:
+        from .rule_answers import resolve_rule_answer
+
+        for item in questions:
+            if not item["citations"]:
+                continue
+            resolution = resolve_rule_answer(
+                item["question"], [cite["quote"] for cite in item["citations"]]
+            )
+            if resolution is None:
+                continue
+            resolved_questions.add(item["question"])
+            rule_results.append(
+                {
+                    "question": item["question"],
+                    "kind": resolution.kind,
+                    "text": resolution.text,
+                    "facts": list(resolution.facts),
+                    "citations": list(item["citations"]),
+                }
+            )
+            if resolution.kind != "answer":
+                item["citations"] = []
+            deterministic.append(f"{item['question']}\n{resolution.text}")
     supported = [item for item in questions if item["citations"]]
+    to_generate = [
+        item for item in supported if item["question"] not in resolved_questions
+    ]
     missing = [item["question"] for item in questions if not item["citations"]]
-    parts = []
-    if supported:
+    parts = deterministic[:]
+    if to_generate:
         prompt = json.dumps(
             [
                 {
                     "question": item["question"],
                     "quotes": [cite["quote"] for cite in item["citations"]],
                 }
-                for item in supported
+                for item in to_generate
             ],
             ensure_ascii=False,
         )
@@ -209,8 +246,12 @@ async def answer_with_evidence(
         if not isinstance(answer, str) or not answer.strip():
             raise ValueError("The query model did not return a non-empty answer")
         parts.append(answer.strip())
+    if supported or rule_results:
         references = []
-        for item in supported:
+        reference_items = supported + [
+            item for item in rule_results if item["kind"] != "answer"
+        ]
+        for item in reference_items:
             for cite in item["citations"]:
                 source = cite["file_path"] or cite["chunk_id"]
                 references.append(f"- {item['question']} — {source}: {cite['quote']}")
@@ -219,13 +260,23 @@ async def answer_with_evidence(
         parts.append(
             "Insufficient evidence for:\n" + "\n".join(f"- {q}" for q in missing)
         )
+    status = (
+        "sufficient"
+        if len(supported) == len(questions)
+        else "partial"
+        if supported
+        else "insufficient"
+    )
+    evidence = {"status": status, "questions": questions}
+    if rule_answers:
+        evidence["rule_answers"] = rule_results
     return {
         **retrieval,
-        "evidence": {"status": assessment.status, "questions": questions},
+        "evidence": evidence,
         "llm_response": {
             "content": "\n\n".join(parts),
             "response_iterator": None,
             "is_streaming": False,
-            "llm_generated": bool(supported),
+            "llm_generated": bool(to_generate),
         },
     }

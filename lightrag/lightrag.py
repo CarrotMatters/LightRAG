@@ -5144,6 +5144,7 @@ class LightRAG(_RoleLLMMixin, _StorageMigrationMixin, _PipelineMixin):
         *,
         evidence_checker: EvidenceChecker | None = None,
         evidence_subquestions: Sequence[str] | None = None,
+        evidence_rule_answers: bool = False,
     ) -> dict[str, Any]:
         """
         Asynchronous complete query API: returns structured retrieval results with LLM generation.
@@ -5157,6 +5158,7 @@ class LightRAG(_RoleLLMMixin, _StorageMigrationMixin, _PipelineMixin):
             system_prompt: Optional custom system prompt for LLM generation.
             evidence_checker: Optional checker for non-streaming RAG queries.
             evidence_subquestions: Questions to assess independently with the checker.
+            evidence_rule_answers: Opt in to exact rule-derived answers without LLM rewriting.
 
         Returns:
             dict[str, Any]: Complete response with structured data and LLM response.
@@ -5164,6 +5166,10 @@ class LightRAG(_RoleLLMMixin, _StorageMigrationMixin, _PipelineMixin):
         # `bypass` skips retrieval, so the RAG minimum does not apply to it —
         # but no mode may forward an empty prompt to the LLM.
         query = validate_query_not_empty(query)
+        if not isinstance(evidence_rule_answers, bool):
+            raise ValueError("Evidence rule answers require a boolean flag")
+        if evidence_rule_answers and evidence_checker is None:
+            raise ValueError("Evidence rule answers require an evidence checker")
         if param.mode != "bypass":
             query = validate_rag_query(query)
 
@@ -5214,7 +5220,9 @@ class LightRAG(_RoleLLMMixin, _StorageMigrationMixin, _PipelineMixin):
                 )
 
             try:
-                return await answer_with_evidence(assessment, retrieval, generate)
+                return await answer_with_evidence(
+                    assessment, retrieval, generate, rule_answers=evidence_rule_answers
+                )
             except Exception as exc:
                 logger.error("Evidence answer generation failed: %s", exc)
                 return _evidence_query_failure(
