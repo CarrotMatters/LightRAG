@@ -15,11 +15,16 @@ or a purported calculation supplied by the checker.
 
 ## Recognized forms
 
-- A Chinese question about exactly Y hours, and one complete quoted rule stating
+- A Chinese question about exactly Y hours (including an unqualified scalar such
+  as `盘点七小时，要登记加班吗？`), and one complete quoted rule stating
   that activity beyond X hours requires an action and other durations are
   unspecified. Activity and action must match. Arabic integers/decimals and
   selected Chinese integers below 100 are supported, in hours only. No unit
   conversion, synonym inference or free-text policy interpretation is performed.
+  The unqualified scalar form requires a literal activity match to the source.
+  Approximation or interval wording such as `约`, `至少`, `不到`, `左右` or `5-7`
+  does not become an exact duration. Those unmatched forms retain the ordinary
+  model path, with its existing limitations; this is not interval reasoning.
 - A quoted necessary refund condition `only CONDITION then refund OBJECT`, and a
   question explicitly stating `not CONDITION` with the identical condition and
   object text. This supports a negative conclusion. Satisfying a necessary

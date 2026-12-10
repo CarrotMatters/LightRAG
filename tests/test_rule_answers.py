@@ -55,6 +55,37 @@ def test_conflicting_or_mixed_rules_are_not_rewritten_by_model():
     assert resolve_rule_answer(QUESTION, [RULE, RULE]).kind == "answer"
 
 
+@pytest.mark.parametrize(
+    "question,kind",
+    [
+        ("盘点七小时，要登记加班吗？", "answer"),
+        ("连续盘点7.5小时需要登记加班吗?", "answer"),
+        ("盘点五小时，需要登记加班吗？", "unknown"),
+        ("盘点四小时，要登记加班吗？", "unknown"),
+    ],
+)
+def test_plain_exact_duration_forms(question, kind):
+    assert resolve_rule_answer(question, [RULE]).kind == kind
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "盘点约七小时，要登记加班吗？",
+        "盘点至少七小时，要登记加班吗？",
+        "盘点不到七小时，要登记加班吗？",
+        "至少盘点七小时，要登记加班吗？",
+        "盘点七小时左右，要登记加班吗？",
+        "盘点五到七小时，要登记加班吗？",
+        "盘点5-7小时，要登记加班吗？",
+        "盘点不超过七小时，要登记加班吗？",
+        "巡检七小时，要登记加班吗？",
+    ],
+)
+def test_unsupported_ranges_or_other_activities_do_not_become_exact_values(question):
+    assert resolve_rule_answer(question, [RULE]) is None
+
+
 @pytest.fixture
 def sdk(monkeypatch):
     retrieval = {"status": "success", "data": {"chunks": []}}
@@ -93,6 +124,19 @@ async def test_sdk_preserves_numeric_conclusion_without_calling_wrong_model(sdk)
     assert not result["llm_response"]["llm_generated"]
     generate.assert_not_awaited()
     retrieve.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_plain_duration_question_also_bypasses_generation(sdk):
+    rag, retrieval, _, generate = sdk
+    question = "盘点七小时，要登记加班吗？"
+    checker = prepare(retrieval, [(question, RULE)])
+    result = await rag.aquery_llm(
+        question, evidence_checker=checker, evidence_rule_answers=True
+    )
+    assert "7小时超过5小时" in result["llm_response"]["content"]
+    assert result["evidence"]["rule_answers"][0]["kind"] == "answer"
+    generate.assert_not_awaited()
 
 
 @pytest.mark.asyncio

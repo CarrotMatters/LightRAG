@@ -39,6 +39,16 @@ def _single(question: str, quote: str) -> RuleAnswer | None:
         rf"(.+?)恰好({_NUMBER})小时[，,]?(?:是否)?(?:还)?(?:需要|必须|须|需|要)(.+?)吗[？?]",
         q,
     )
+    if rule and query is None:
+        # An unqualified scalar duration is exact only when its activity matches
+        # the source literally. Approximation/range modifiers cannot fit here.
+        activity = re.escape(rule[1])
+        if not rule[1].startswith("连续"):
+            activity = f"(?:{activity}|连续{activity})"
+        query = re.fullmatch(
+            rf"({activity})({_NUMBER})小时[，,]?(?:是否)?(?:还)?(?:需要|必须|须|需|要)(.+?)吗[？?]",
+            q,
+        )
     if rule and query:
         threshold, duration = _number(rule[2]), _number(query[2])
         if threshold is None or duration is None:
